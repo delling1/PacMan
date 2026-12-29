@@ -44,6 +44,56 @@
   .touch button { padding:0; font-size:20px; background:#20265b; color:white; touch-action:none }
   .touch .up { grid-column:2 }.touch .left {grid-column:1;grid-row:2}.touch .down {grid-column:2;grid-row:2}.touch .right {grid-column:3;grid-row:2}
   @media (pointer:coarse) { .touch { display:grid } }
+
+  /* Keep the complete game UI inside the visible browser viewport. */
+  html, body { width:100%; height:100%; min-height:0; }
+  body {
+    height:100vh;
+    height:100dvh;
+    min-height:0;
+    overflow:hidden;
+    padding:8px 0;
+  }
+  .wrap {
+    width:min(96vw, 680px, calc((100dvh - 160px) * 560 / 620));
+    max-height:100%;
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    align-items:stretch;
+    margin:auto;
+  }
+  h1 { flex:none; margin:0 0 5px; font-size:clamp(18px, 4vw, 30px); }
+  .hud { flex:none; width:100%; gap:5px; margin:0 auto 4px; font-size:clamp(10px, 1.8vw, 14px); }
+  .high-score { flex:none; margin:0 0 5px; font-size:clamp(10px, 1.8vw, 14px); }
+  .players-hud { flex:none; margin:0 0 4px; font-size:12px; }
+  .screen { flex:none; width:100%; }
+  canvas { width:100%; height:auto; }
+  .help { flex:none; margin:5px 0 0; font-size:clamp(9px, 1.5vw, 12px); }
+  .exit-controls { flex:none; margin-top:4px; }
+  .touch { flex:none; margin-top:5px; }
+  .overlay { padding:clamp(8px, 2vw, 20px); }
+  .panel h2 { font-size:clamp(18px, 4vw, 28px); }
+  .panel p { margin:4px 0 10px; font-size:clamp(11px, 1.8vw, 15px); }
+  button { padding:8px 16px; font-size:clamp(12px, 1.8vw, 16px); }
+
+  /* Touch controls need extra vertical room on phones/tablets. */
+  @media (pointer:coarse) {
+    .wrap { width:min(96vw, 680px, calc((100dvh - 250px) * 560 / 620)); }
+    .touch { grid-template-columns:repeat(3, min(14vw, 54px)); grid-template-rows:repeat(2, min(11vw, 45px)); }
+  }
+  @media (max-height:620px) {
+    h1 { margin-bottom:2px; font-size:clamp(16px, 3.5vh, 24px); }
+    .hud { margin-bottom:2px; }
+    .high-score { margin-bottom:2px; }
+    .help { font-size:9px; margin-top:3px; }
+    .touch { margin-top:3px; }
+  }
+  @media (max-height:520px) and (pointer:fine) {
+    .help { display:none; }
+    .wrap { width:min(96vw, 680px, calc((100dvh - 105px) * 560 / 620)); }
+  }
+
 </style>
 </head>
 <body>
@@ -626,7 +676,30 @@ window.ghostEatingAudioData='SUQzBAAAAAFde1RJVDIAAAAbAAADUEFDLU1BTjogRWF0aW5nIFR
     popups.forEach(p=>{p.life--;p.y-=.012;});popups=popups.filter(p=>p.life>0);
     if(power>0)power=Math.max(0,power-elapsed);
   }
-  function loop(now=performance.now()){const elapsed=lastFrameTime===null?0:Math.min(100,now-lastFrameTime);lastFrameTime=now;update(elapsed);updatePlayersHud();syncGhostSound();syncCoffeeMusic();draw();if(running)raf=requestAnimationFrame(loop);}
+  // Fixed 60 Hz game loop: simulation steps and rendering are both capped at 60 FPS.
+  const TARGET_FPS=60, FRAME_TIME=1000/TARGET_FPS, MAX_FRAME_DELTA=100, MAX_UPDATES_PER_FRAME=5;
+  let frameAccumulator=0;
+  function loop(now=performance.now()){
+    if(lastFrameTime===null)lastFrameTime=now;
+    const elapsed=Math.min(MAX_FRAME_DELTA,Math.max(0,now-lastFrameTime));
+    lastFrameTime=now;
+    frameAccumulator+=elapsed;
+    let updates=0;
+    while(frameAccumulator>=FRAME_TIME&&updates<MAX_UPDATES_PER_FRAME){
+      update(FRAME_TIME);
+      frameAccumulator-=FRAME_TIME;
+      updates++;
+    }
+    // Drop excessive backlog after a long tab suspension instead of entering a catch-up spiral.
+    if(updates===MAX_UPDATES_PER_FRAME&&frameAccumulator>=FRAME_TIME)frameAccumulator=0;
+    if(updates>0||elapsed>0){
+      updatePlayersHud();
+      syncGhostSound();
+      syncCoffeeMusic();
+      draw();
+    }
+    if(running)raf=requestAnimationFrame(loop);
+  }
   // Polling supports both Xbox controllers and other standard Gamepad API devices.
   let gamepadFrame=0, menuWasDown=false, aWasDown=false, bWasDown=false, yWasDown=false, lastInitialNav='', nextInitialNav=0, connectedPadIndex=null;
   function handleInitialsPad(buttons,axes,a,b){
